@@ -1,47 +1,47 @@
--- OmniBank | actividad 16: Ranking, cuantiles y LAG
--- Transcripción de Reference Solution en Claves.docx.
--- Expected Result y Grading Rubric: clave_profesor_actividad_16.md
+-- Actividad 16: carga idempotente de octubre.
+SELECT COUNT(*) AS eventos_antes FROM core.transactions;
 
--- Carga incremental con identificadores estables: repetirla no duplica
-eventos.
-INSERT INTO
-core.transactions(transaction_id,account_id,tx_type,amount,tx_timestamp,descrip
-tion)
-VALUES
- ('10000000-0000-0000-0000-000000000005',
-  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','WITHDRAWAL',75,
-  '2026-10-01 10:00+00','Retiro histórico de octubre'),
- ('10000000-0000-0000-0000-000000000006',
-    'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','DEPOSIT',125,
-    '2026-10-02 10:00+00','Depósito histórico de octubre')
-ON CONFLICT (transaction_id) DO NOTHING;
+INSERT INTO core.transactions(transaction_id,account_id,amount,tx_type,description,tx_timestamp)
+SELECT '10000000-0000-0000-0000-000000000005'::uuid,a.account_id,75,'WITHDRAWAL',
+       'Retiro histórico de octubre','2026-10-01 10:00:00+00'::timestamptz
+FROM core.accounts a WHERE a.account_number='ACCT-1001'
+ON CONFLICT(transaction_id) DO NOTHING;
 
+INSERT INTO core.transactions(transaction_id,account_id,amount,tx_type,description,tx_timestamp)
+SELECT '10000000-0000-0000-0000-000000000006'::uuid,a.account_id,125,'DEPOSIT',
+       'Depósito histórico de octubre','2026-10-02 10:00:00+00'::timestamptz
+FROM core.accounts a WHERE a.account_number='ACCT-2001'
+ON CONFLICT(transaction_id) DO NOTHING;
 
--- Una fila por cuenta activa, incluso si no tiene eventos.
-WITH account_volume AS (
+SELECT COUNT(*) AS eventos_despues FROM core.transactions;
+-- Ranking por cuenta activa: agregar primero y después aplicar ventanas.
+WITH volumen_cuenta AS (
  SELECT a.account_id,a.account_number,a.currency,
-         COALESCE(SUM(t.amount),0) AS gross_volume
- FROM core.accounts a
- LEFT JOIN core.transactions t ON t.account_id=a.account_id
+        COALESCE(SUM(t.amount),0) AS volumen_bruto
+ FROM core.accounts a LEFT JOIN core.transactions t USING(account_id)
  WHERE a.is_active
  GROUP BY a.account_id,a.account_number,a.currency
 )
-SELECT account_number,currency,gross_volume,
-        DENSE_RANK() OVER (PARTITION BY currency ORDER BY gross_volume DESC) AS
-volume_rank,
-        NTILE(4) OVER (PARTITION BY currency ORDER BY gross_volume
-DESC,account_id) AS volume_quartile
-FROM account_volume
-ORDER BY currency,volume_rank,account_number;
+SELECT *,DENSE_RANK() OVER(PARTITION BY currency ORDER BY volumen_bruto DESC) AS ranking,
+       NTILE(4) OVER(PARTITION BY currency ORDER BY volumen_bruto DESC,account_number) AS cuartil
+FROM volumen_cuenta ORDER BY currency,ranking,account_number;
 
+-- Vecinos cronológicos reales por cuenta.
+SELECT a.account_number,t.transaction_id,t.tx_timestamp,t.amount,
+       LAG(t.amount) OVER(PARTITION BY t.account_id ORDER BY t.tx_timestamp,t.transaction_id) AS importe_anterior,
+       LEAD(t.amount) OVER(PARTITION BY t.account_id ORDER BY t.tx_timestamp,t.transaction_id) AS importe_siguiente
+FROM core.transactions t JOIN core.accounts a USING(account_id)
+ORDER BY a.account_number,t.tx_timestamp,t.transaction_id;
 
-SELECT account_id,transaction_id,amount,
-        LAG(amount) OVER (PARTITION BY account_id ORDER BY
-tx_timestamp,transaction_id) AS previous_amount,
-        LEAD(amount) OVER (PARTITION BY account_id ORDER BY
-tx_timestamp,transaction_id) AS next_amount
-FROM core.transactions
-ORDER BY account_id,tx_timestamp,transaction_id;
-
-
-SELECT COUNT(*) AS events_after_load FROM core.transactions;
+-- Reintentar los INSERT anteriores y comprobar que el conteo permanece en seis.
+INSERT INTO core.transactions(transaction_id,account_id,amount,tx_type,description,tx_timestamp)
+SELECT '10000000-0000-0000-0000-000000000005'::uuid,a.account_id,75,'WITHDRAWAL',
+       'Retiro histórico de octubre','2026-10-01 10:00:00+00'::timestamptz
+FROM core.accounts a WHERE a.account_number='ACCT-1001'
+ON CONFLICT(transaction_id) DO NOTHING;
+INSERT INTO core.transactions(transaction_id,account_id,amount,tx_type,description,tx_timestamp)
+SELECT '10000000-0000-0000-0000-000000000006'::uuid,a.account_id,125,'DEPOSIT',
+       'Depósito histórico de octubre','2026-10-02 10:00:00+00'::timestamptz
+FROM core.accounts a WHERE a.account_number='ACCT-2001'
+ON CONFLICT(transaction_id) DO NOTHING;
+SELECT COUNT(*) AS eventos_tras_reintento FROM core.transactions;
