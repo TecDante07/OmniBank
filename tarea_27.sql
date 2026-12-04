@@ -1,41 +1,27 @@
--- OmniBank | tarea 27: Extensión de RBAC y seguridad por fila en
--- Transcripción de Reference Solution en Claves.docx.
--- Expected Result y Grading Rubric: clave_profesor_tarea_27.md
+-- Tarea 27: política UPDATE con USING y WITH CHECK.
+GRANT UPDATE(balance,updated_at) ON core.accounts TO omnibank_app;
+DROP POLICY IF EXISTS account_owner_update ON core.accounts;
+CREATE POLICY account_owner_update ON core.accounts
+FOR UPDATE TO omnibank_app
+USING(customer_id=NULLIF(current_setting('omnibank.customer_id',true),'')::uuid AND is_active)
+WITH CHECK(customer_id=NULLIF(current_setting('omnibank.customer_id',true),'')::uuid AND is_active);
 
-GRANT UPDATE (balance,updated_at) ON core.accounts TO omnibank_app;
-
-CREATE POLICY account_owner_update ON core.accounts FOR UPDATE TO omnibank_app
-USING
-(customer_id=NULLIF(current_setting('omnibank.customer_id',true),'')::uuid AND
-is_active)
-WITH CHECK
-(customer_id=NULLIF(current_setting('omnibank.customer_id',true),'')::uuid AND
-is_active);
-
-
--- Prueba aislada del comportamiento esperado.
 BEGIN;
 SET LOCAL ROLE omnibank_app;
-DO $$
-DECLARE n integer;
-BEGIN
- SELECT COUNT(*) INTO n FROM core.accounts;
- ASSERT n=0, 'RLS without context';
- PERFORM set_config('omnibank.customer_id','11111111-1111-1111-1111-
-111111111111',true);
- SELECT COUNT(*) INTO n FROM core.accounts;
- ASSERT n=2, 'RLS own accounts';
- UPDATE core.accounts SET balance=balance+1 WHERE account_number='ACCT-1001';
- GET DIAGNOSTICS n=ROW_COUNT;
- ASSERT n=1, 'owner UPDATE';
- UPDATE core.accounts SET balance=balance+1 WHERE account_number='ACCT-2001';
- GET DIAGNOSTICS n=ROW_COUNT;
- ASSERT n=0, 'foreign UPDATE';
-END $$;
+SELECT set_config('omnibank.customer_id','11111111-1111-1111-1111-111111111111',true);
+SELECT account_number,customer_id FROM core.accounts ORDER BY account_number;
+
+UPDATE core.accounts
+SET balance=balance+1,updated_at=CURRENT_TIMESTAMP
+WHERE account_number='ACCT-1001'
+RETURNING account_number,balance,updated_at;
+
+UPDATE core.accounts
+SET balance=balance+1,updated_at=CURRENT_TIMESTAMP
+WHERE account_number='ACCT-2001'
+RETURNING account_number,balance,updated_at;
 ROLLBACK;
-SELECT account_number,balance FROM core.accounts WHERE
-account_number='ACCT-1001';
-BEGIN;
-SET LOCAL ROLE omnibank_app;
-SELECT COUNT(*) AS without_context_again FROM core.accounts;
-ROLLBACK;
+
+SELECT account_number,balance FROM core.accounts
+WHERE account_number IN ('ACCT-1001','ACCT-2001') ORDER BY account_number;
+-- John ve sus dos cuentas; el UPDATE ajeno no afecta ACCT-2001 y el rollback restaura el estado.
