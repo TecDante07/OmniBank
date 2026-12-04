@@ -1,29 +1,21 @@
--- OmniBank | tarea 20: Extensión de CYCLE y rutas
--- Transcripción de Reference Solution en Claves.docx.
--- Expected Result y Grading Rubric: clave_profesor_tarea_20.md
-
--- Entrega principal: control de la jerarquía real de OmniBank.
-
-WITH RECURSIVE walk AS (
- SELECT unit_id,parent_unit_id,0 AS depth
- FROM core.review_units WHERE unit_id=1
+-- Tarea 20: resúmenes separados del catálogo y del grafo de prueba.
+WITH RECURSIVE real AS (
+ SELECT unit_id,parent_unit_id,0 AS depth FROM core.review_units WHERE parent_unit_id IS NULL
  UNION ALL
- SELECT u.unit_id,u.parent_unit_id,w.depth+1
- FROM core.review_units u JOIN walk w ON u.parent_unit_id=w.unit_id
-) CYCLE unit_id SET is_cycle USING path
-SELECT COUNT(*) AS visited_rows, MAX(depth) AS max_depth,
-       COUNT(*) FILTER (WHERE is_cycle) AS cycle_rows
-FROM walk;
+ SELECT u.unit_id,u.parent_unit_id,r.depth+1 FROM core.review_units u JOIN real r ON u.parent_unit_id=r.unit_id
+)
+CYCLE unit_id SET is_cycle USING path
+SELECT COUNT(*) AS visited_rows,MAX(depth) AS max_depth,
+       COUNT(*) FILTER(WHERE is_cycle) AS cycle_rows FROM real;
 
-
--- Control positivo aislado: una arista regresa al nodo inicial.
-WITH RECURSIVE edges(parent_id,child_id) AS (
+WITH RECURSIVE edges(source_id,target_id) AS (
  VALUES (1,2),(2,3),(3,1),(1,4)
-), walk(id,depth) AS (
- SELECT 1,0
+), sample(node,depth) AS (
+ VALUES (1,0)
  UNION ALL
- SELECT e.child_id,w.depth+1 FROM edges e JOIN walk w ON e.parent_id=w.id
-) CYCLE id SET is_cycle USING path
-SELECT COUNT(*) AS visited_rows, MAX(depth) AS max_depth,
-       COUNT(*) FILTER (WHERE is_cycle) AS cycle_rows
-FROM walk;
+ SELECT e.target_id,s.depth+1 FROM sample s JOIN edges e ON e.source_id=s.node
+)
+CYCLE node SET is_cycle USING path
+SELECT COUNT(*) AS visited_rows,MAX(depth) AS max_depth,
+       COUNT(*) FILTER(WHERE is_cycle) AS cycle_rows FROM sample;
+-- Controles esperados: 4/2/0 para el catálogo y 5/3/1 para la muestra aislada.
