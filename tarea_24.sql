@@ -1,19 +1,17 @@
--- OmniBank | tarea 24: Extensión de Auditoría CDC y guardia del ledger
--- Transcripción de Reference Solution en Claves.docx.
--- Expected Result y Grading Rubric: clave_profesor_tarea_24.md
-
-CREATE OR REPLACE FUNCTION core.fn_guard_transaction_mutation() RETURNS
-trigger
-LANGUAGE plpgsql AS $$
+-- Tarea 24: proteger el historial de transacciones contra UPDATE y DELETE.
+CREATE OR REPLACE FUNCTION core.fn_guard_transaction_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  RAISE EXCEPTION 'transaction history is append only';
-END; $$;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_guard_transaction_mutation ON core.transactions;
 CREATE TRIGGER trg_guard_transaction_mutation
 BEFORE UPDATE OR DELETE ON core.transactions
 FOR EACH ROW EXECUTE FUNCTION core.fn_guard_transaction_mutation();
 
-
--- Prueba aislada del comportamiento esperado.
+-- Cada operación debe fallar por el mensaje específico de la guardia.
 DO $$
 BEGIN
  BEGIN
@@ -31,12 +29,14 @@ BEGIN
   IF SQLERRM <> 'transaction history is append only' THEN RAISE; END IF;
  END;
  ASSERT (SELECT amount=150 FROM core.transactions
-          WHERE transaction_id='10000000-0000-0000-0000-000000000001'), 'history
-changed';
-END $$;
+         WHERE transaction_id='10000000-0000-0000-0000-000000000001'),
+        'history changed';
+END;
+$$;
+
 SELECT transaction_id,account_id,tx_type,amount
 FROM core.transactions
 WHERE transaction_id='10000000-0000-0000-0000-000000000001';
-SELECT event_id,event_type,recorded_at,payload
+SELECT event_id,event_type,record_id,payload,recorded_at
 FROM audit.universal_cdc_ledger
 WHERE event_type='BALANCE_UPDATED' ORDER BY event_id;
