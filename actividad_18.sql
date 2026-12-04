@@ -1,25 +1,15 @@
--- OmniBank | actividad 18: Agregaciones OLAP sobre dimensiones
--- Transcripción de Reference Solution en Claves.docx.
--- Expected Result y Grading Rubric: clave_profesor_actividad_18.md
-
-SELECT CASE WHEN GROUPING(currency)=1 THEN 'TODAS' ELSE currency::text END
-AS currency,
-       CASE WHEN GROUPING(account_type)=1 THEN 'TODOS' ELSE account_type::text
-END AS account_type,
-       GROUPING(currency,account_type) AS subtotal_level, SUM(balance) AS
-balance_total
+-- Actividad 18: ROLLUP y GROUPING SETS sobre dimensiones reales.
+SELECT currency,account_type,SUM(balance) AS saldo_activo,
+       GROUPING(currency) AS g_currency,GROUPING(account_type) AS g_account_type,
+       GROUPING(currency,account_type) AS nivel
 FROM core.accounts WHERE is_active
-GROUP BY ROLLUP(currency,account_type) ORDER BY
-GROUPING(currency,account_type),currency,account_type;
+GROUP BY ROLLUP(currency,account_type)
+ORDER BY GROUPING(currency),currency,GROUPING(account_type),account_type;
 
-
-SELECT CASE WHEN GROUPING(currency)=1 THEN 'TODAS' ELSE currency::text END AS
-currency,
-       CASE WHEN GROUPING(account_type)=1 THEN 'TODOS' ELSE account_type::text
-END AS account_type,
-       GROUPING(currency,account_type) AS subtotal_level,SUM(balance) AS
-balance_total
+SELECT currency,account_type,SUM(balance) AS saldo_activo,
+       GROUPING(currency) AS g_currency,GROUPING(account_type) AS g_account_type
 FROM core.accounts WHERE is_active
 GROUP BY GROUPING SETS ((currency,account_type),(currency),())
-ORDER BY GROUPING(currency,account_type),currency,account_type;
-SELECT SUM(balance) AS direct_total FROM core.accounts WHERE is_active;
+ORDER BY GROUPING(currency),currency,GROUPING(account_type),account_type;
+
+SELECT SUM(balance) AS saldo_activo_directo FROM core.accounts WHERE is_active;
